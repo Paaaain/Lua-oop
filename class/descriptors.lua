@@ -1,12 +1,8 @@
 local T           = require 'class.types'
+---@type LuaClass.Internal.Descriptors
 local M           = {}
----@type table<table, LuaClass.Internal.MemberInfo>
 local descriptors = setmetatable({}, { __mode = 'k' })
 
---- 校验声明选项，拒绝未知键。
----@param value table
----@param allowed table<string, boolean>
----@param context string
 function M.keys(value, allowed, context)
     assert(type(value) == 'table', context .. ' must be a table')
     for key in pairs(value) do
@@ -14,11 +10,6 @@ function M.keys(value, allowed, context)
     end
 end
 
---- 复制密集数组，并可对各项应用转换。
----@param value any 非数组值会被拒绝。
----@param context string
----@param transform? fun(value: any): any
----@return table copy
 function M.list(value, context, transform)
     assert(type(value) == 'table', context .. ' must be an array')
     local count = 0
@@ -35,9 +26,6 @@ function M.list(value, context, transform)
     return copy
 end
 
---- 创建不暴露内部记录的不可变描述符。
----@param info LuaClass.Internal.MemberInfo
----@return table descriptor
 local function make(info)
     local result = {}
     descriptors[result] = info
@@ -47,10 +35,6 @@ local function make(info)
     })
 end
 
---- 查找描述符的内部记录。
----@overload fun(value: LuaClass.FieldDescriptor|LuaClass.SharedValue|LuaClass.MethodDescriptor|LuaClass.OverloadDescriptor|LuaClass.PropertyDescriptor|LuaClass.EventDescriptor): LuaClass.Internal.MemberInfo
----@param value any
----@return LuaClass.Internal.MemberInfo|nil info
 function M.info(value)
     return descriptors[value]
 end
@@ -63,10 +47,6 @@ local modifiers = {
     visibility = true,
 }
 
---- 验证并记录成员修饰符；访问权限仅作元数据。
----@param options table
----@param result LuaClass.Internal.MemberInfo
----@return LuaClass.Internal.MemberInfo result
 local function flags(options, result)
     for key in pairs(modifiers) do
         local value = options[key]
@@ -84,10 +64,6 @@ local function flags(options, result)
     return result
 end
 
---- 创建字段描述；table 默认值须用 shared 包装或改用 factory。
----@param value any 默认值，或 Class.shared 返回的显式共享值。
----@param options? LuaClass.FieldOptions
----@return LuaClass.FieldDescriptor descriptor
 function M.field(value, options)
     if options == nil then options = {} end
     M.keys(options, { type = true, readonly = true, visibility = true }, 'field')
@@ -109,17 +85,10 @@ function M.field(value, options)
     }))
 end
 
---- 显式声明共享默认引用；不会复制或释放该值。
----@param value any
----@return LuaClass.SharedValue shared
 function M.shared(value)
     return make { kind = 'shared', value = value }
 end
 
---- 创建由工厂初始化的字段；函数接收实例或声明静态字段的类。
----@param fn fun(owner: LuaClass.Instance|LuaClass.Class): any
----@param options? LuaClass.FieldOptions
----@return LuaClass.FieldDescriptor descriptor
 function M.factory(fn, options)
     assert(type(fn) == 'function', 'factory must be a function')
     local descriptor = M.field(nil, options)
@@ -138,9 +107,6 @@ local methodKeys = {
     visibility = true,
 }
 
---- 创建方法描述；有 params 时逐次检查参数和返回值数量与类型。
----@param options LuaClass.MethodOptions
----@return LuaClass.MethodDescriptor descriptor
 function M.method(options)
     M.keys(options, methodKeys, 'method')
     assert(options.body == nil or type(options.body) == 'function', 'invalid method body')
@@ -156,18 +122,11 @@ function M.method(options)
     return make(info)
 end
 
---- 创建抽象方法签名，适用于接口或抽象类。
----@param params LuaClass.Type[]
----@param returns? LuaClass.Type[] 省略时表示零返回值。
----@return LuaClass.MethodDescriptor signature
 function M.signature(params, returns)
     assert(params ~= nil, 'signature requires params')
     return M.method { params = params, returns = returns == nil and {} or returns, abstract = true }
 end
 
---- 合并具备显式参数签名的方法；重复签名会报错。
----@param items LuaClass.MethodDescriptor[] 非空重载候选数组。
----@return LuaClass.OverloadDescriptor overload
 function M.overload(items)
     local list = M.list(items, 'overload', function(item)
         local info = descriptors[item]
@@ -185,9 +144,6 @@ function M.overload(items)
     return make { kind = 'overload', items = list }
 end
 
---- 创建属性描述；至少声明 getter 或 setter。
----@param options LuaClass.PropertyOptions
----@return LuaClass.PropertyDescriptor descriptor
 function M.property(options)
     M.keys(options, {
         type       = true,
@@ -213,10 +169,6 @@ function M.property(options)
     }))
 end
 
---- 创建同步事件描述。
----@param params? LuaClass.Type[] 事件实参类型，省略表示无参数。
----@param options? LuaClass.EventOptions
----@return LuaClass.EventDescriptor descriptor
 function M.event(params, options)
     if options == nil then options = {} end
     M.keys(options, { visibility = true }, 'event')
@@ -225,9 +177,6 @@ function M.event(params, options)
     }))
 end
 
---- 将普通函数或方法描述转换为内部记录。
----@param value LuaClass.MethodDeclaration
----@return LuaClass.Internal.MemberInfo info
 function M.methodInfo(value)
     if type(value) == 'function' then return { kind = 'method', body = value } end
     local info = descriptors[value]
@@ -236,11 +185,6 @@ function M.methodInfo(value)
     return info
 end
 
---- 复制声明树并替换泛型类型；字段默认值和共享外部值保持身份。
----@param value any
----@param bindings? table<LuaClass.Type, LuaClass.Type>
----@param seen? table<table, any>
----@return any snapshot
 function M.snapshot(value, bindings, seen)
     if T.info(value) then return T.substitute(value, bindings or {}) end
     if type(value) ~= 'table' then return value end

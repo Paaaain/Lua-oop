@@ -1,11 +1,8 @@
 local T = require 'class.types'
 local D = require 'class.descriptors'
+---@type LuaClass.Internal.Dispatch
 local M = {}
 
---- 精确校验打包值的数量和类型，包括尾随 nil。
----@param values LuaClass.Internal.Packed
----@param signature LuaClass.Type[]
----@param context string 错误消息上下文。
 function M.checkArgs(values, signature, context)
     if values.n ~= #signature then
         error(context .. ': expected ' .. #signature .. ' values, got ' .. values.n, 3)
@@ -15,9 +12,6 @@ function M.checkArgs(values, signature, context)
     end
 end
 
---- 展开普通方法或重载描述符，得到内部候选列表。
----@param descriptor LuaClass.MethodDeclaration
----@return LuaClass.Internal.MemberInfo[] candidates
 function M.candidates(descriptor)
     local info = D.methodInfo(descriptor)
     if info.kind == 'method' then return { info } end
@@ -26,10 +20,6 @@ function M.candidates(descriptor)
     return result
 end
 
---- 检查候选是否接受实参；未签名方法不限制参数。
----@param candidate LuaClass.Internal.MemberInfo
----@param args LuaClass.Internal.Packed
----@return boolean accepts
 local function accepts(candidate, args)
     if not candidate.params then return true end
     if args.n ~= #candidate.params then return false end
@@ -39,10 +29,6 @@ local function accepts(candidate, args)
     return true
 end
 
---- 判断 a 是否在全部参数位置不宽于 b，且至少一处更具体。
----@param a LuaClass.Internal.MemberInfo
----@param b LuaClass.Internal.MemberInfo
----@return boolean dominates
 local function dominates(a, b)
     if not b.params then return a.params ~= nil end
     if not a.params then return false end
@@ -54,11 +40,6 @@ local function dominates(a, b)
     return strict
 end
 
---- 选择唯一不被其他匹配候选支配的方法；无匹配或歧义时抛错。
----@param candidates LuaClass.Internal.MemberInfo[]
----@param args LuaClass.Internal.Packed
----@param context string
----@return LuaClass.Internal.MemberInfo candidate
 function M.select(candidates, args, context)
     local applicable = {}
     for _, candidate in ipairs(candidates) do
@@ -83,11 +64,6 @@ function M.select(candidates, args, context)
     return winner
 end
 
---- 构造分派函数；单个未签名的普通方法直接返回原函数。
----@param candidates LuaClass.Internal.MemberInfo[]
----@param context string
----@param instanceMethod boolean 是否从参数中分离实例 self。
----@return function callable
 function M.compile(candidates, context, instanceMethod)
     if #candidates == 1 and not candidates[1].params and not candidates[1].abstract then
         return candidates[1].body

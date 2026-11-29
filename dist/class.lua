@@ -2,32 +2,19 @@
 local factories, loaded, loading = {}, {}, {}
 factories['class.types']         = function(require)
     local M         = {}
-    ---@type table<any, LuaClassBundle.Internal.TypeInfo>
     local records   = setmetatable({}, { __mode = 'k' })
-    ---@type table<LuaClassBundle.Instance, LuaClassBundle.Internal.InstanceState>
     local instances = setmetatable({}, { __mode = 'k' })
-    ---@type table<LuaClassBundle.Type, LuaClassBundle.Type>
     local optionals = setmetatable({}, { __mode = 'k' })
 
-    --- 按标识对象查找类型记录；普通值不会被当成类型。
-    ---@param value any
-    ---@return any info 已登记的 LuaClassBundle.Internal.TypeInfo；未知标识返回 nil。
     function M.info(value)
         return records[value]
     end
 
-    --- 将类或接口对象登记为名义类型。
-    ---@param value table
-    ---@param info LuaClassBundle.Internal.TypeInfo
-    ---@return LuaClassBundle.Type token
     function M.register(value, info)
         records[value] = info
         return value
     end
 
-    --- 创建不可通过普通赋值修改的类型标识。
-    ---@param info LuaClassBundle.Internal.TypeInfo
-    ---@return LuaClassBundle.Type token
     function M.token(info)
         local token = {}
         records[token] = info
@@ -38,7 +25,6 @@ factories['class.types']         = function(require)
         })
     end
 
-    ---@type table<string, LuaClassBundle.Type>
     M.builtins = {}
     for _, name in ipairs {
         'any', 'nil', 'boolean', 'number', 'string', 'table',
@@ -47,25 +33,16 @@ factories['class.types']         = function(require)
         M.builtins[name] = M.token { kind = 'primitive', name = name }
     end
 
-    --- 验证值是本库登记的类型标识，失败时抛错。
-    ---@param value any
-    ---@return LuaClassBundle.Type type
     function M.requireType(value)
         if not records[value] then error('expected a Class type descriptor', 3) end
         return value
     end
 
-    --- 返回类型显示名；未知值使用 Lua 的 tostring。
-    ---@param value any
-    ---@return string name
     function M.name(value)
         local info = records[value]
         return info and info.name or tostring(value)
     end
 
-    --- 返回可接受 nil 的类型；相同参数复用同一标识。
-    ---@param value LuaClassBundle.Type
-    ---@return LuaClassBundle.Type type
     function M.optional(value)
         M.requireType(value)
         if value == M.builtins.any or value == M.builtins['nil']
@@ -80,10 +57,6 @@ factories['class.types']         = function(require)
         return optionals[value]
     end
 
-    --- 创建泛型参数；约束必须是具体类或接口。
-    ---@param name string
-    ---@param constraints? LuaClassBundle.Type[]
-    ---@return LuaClassBundle.Type parameter
     function M.param(name, constraints)
         assert(type(name) == 'string' and name ~= '', 'generic parameter needs a name')
         local copy = {}
@@ -97,42 +70,25 @@ factories['class.types']         = function(require)
         return M.token { kind = 'param', name = name, constraints = copy }
     end
 
-    --- 以实例身份关联内部状态，弱键不阻止实例被回收。
-    ---@param instance LuaClassBundle.Instance
-    ---@param state LuaClassBundle.Internal.InstanceState
     function M.bind(instance, state)
         instances[instance] = state
     end
 
-    --- 查找实例内部状态；非本库实例返回 nil。
-    ---@param instance any
-    ---@return any state 已登记的 LuaClassBundle.Internal.InstanceState；未知实例返回 nil。
     function M.state(instance)
         return instances[instance]
     end
 
-    --- 返回实例的具体类或原生值的基础类型。
-    ---@param value any
-    ---@return LuaClassBundle.Type|nil type 未知宿主类型没有对应描述符。
     function M.typeof(value)
         local state = instances[value]
         return state and state.class or M.builtins[type(value)]
     end
 
-    --- 判断类型是否包含尚未绑定的泛型参数。
-    ---@param value LuaClassBundle.Type
-    ---@return boolean open
     function M.open(value)
         local info = records[M.requireType(value)]
         if info.kind == 'optional' then return M.open(info.value) end
         return info.kind == 'param' or info.kind == 'reference' or info.template == true
     end
 
-    --- 判断名义类型包含关系；seen 防止继承和接口图重复遍历。
-    ---@param actual any 类型标识；未知宿主类型可能为 nil。
-    ---@param expected LuaClassBundle.Type
-    ---@param seen? table<LuaClassBundle.Type, boolean>
-    ---@return boolean matches
     function M.subtype(actual, expected, seen)
         if actual == expected or expected == M.builtins.any then return true end
         local a, e = records[actual], records[expected]
@@ -153,22 +109,12 @@ factories['class.types']         = function(require)
         return false
     end
 
-    --- 判断值是否匹配已具体化的目标类型。
-    ---@param value any
-    ---@param expected LuaClassBundle.Type
-    ---@return boolean matches
     function M.matches(value, expected)
         M.requireType(expected)
         if M.open(expected) then error('unbound type ' .. M.name(expected), 3) end
         return M.subtype(M.typeof(value), expected)
     end
 
-    --- 校验值并原样返回；未指定类型时不检查。
-    ---@generic T
-    ---@param value T
-    ---@param expected LuaClassBundle.Type|nil
-    ---@param context string 错误消息上下文。
-    ---@return T value
     function M.check(value, expected, context)
         if expected and not M.matches(value, expected) then
             error(context .. ': expected ' .. M.name(expected)
@@ -177,10 +123,6 @@ factories['class.types']         = function(require)
         return value
     end
 
-    --- 将泛型参数和嵌套类型引用替换为对应绑定。
-    ---@param value any
-    ---@param bindings table<LuaClassBundle.Type, LuaClassBundle.Type>
-    ---@return any substituted
     function M.substitute(value, bindings)
         local info = records[value]
         if not info then return value end
@@ -198,10 +140,6 @@ factories['class.types']         = function(require)
         return value
     end
 
-    --- 按长度及类型对象身份比较两个签名数组。
-    ---@param a LuaClassBundle.Type[]|nil
-    ---@param b LuaClassBundle.Type[]|nil
-    ---@return boolean equal
     function M.sameList(a, b)
         if a == nil or b == nil then return a == b end
         if #a ~= #b then return false end
@@ -216,13 +154,8 @@ end
 factories['class.descriptors']   = function(require)
     local T = (require) 'class.types'
     local M = {}
-    ---@type table<table, LuaClassBundle.Internal.MemberInfo>
     local descriptors = setmetatable({}, { __mode = 'k' })
 
-    --- 校验声明选项，拒绝未知键。
-    ---@param value table
-    ---@param allowed table<string, boolean>
-    ---@param context string
     function M.keys(value, allowed, context)
         assert(type(value) == 'table', context .. ' must be a table')
         for key in pairs(value) do
@@ -230,11 +163,6 @@ factories['class.descriptors']   = function(require)
         end
     end
 
-    --- 复制密集数组，并可对各项应用转换。
-    ---@param value any 非数组值会被拒绝。
-    ---@param context string
-    ---@param transform? fun(value: any): any
-    ---@return table copy
     function M.list(value, context, transform)
         assert(type(value) == 'table', context .. ' must be an array')
         local count = 0
@@ -251,9 +179,6 @@ factories['class.descriptors']   = function(require)
         return copy
     end
 
-    --- 创建不暴露内部记录的不可变描述符。
-    ---@param info LuaClassBundle.Internal.MemberInfo
-    ---@return table descriptor
     local function make(info)
         local result = {}
         descriptors[result] = info
@@ -263,10 +188,6 @@ factories['class.descriptors']   = function(require)
         })
     end
 
-    --- 查找描述符的内部记录。
-    ---@overload fun(value: LuaClassBundle.FieldDescriptor|LuaClassBundle.SharedValue|LuaClassBundle.MethodDescriptor|LuaClassBundle.OverloadDescriptor|LuaClassBundle.PropertyDescriptor|LuaClassBundle.EventDescriptor): LuaClassBundle.Internal.MemberInfo
-    ---@param value any
-    ---@return LuaClassBundle.Internal.MemberInfo|nil info
     function M.info(value)
         return descriptors[value]
     end
@@ -279,10 +200,6 @@ factories['class.descriptors']   = function(require)
         visibility = true,
     }
 
-    --- 验证并记录成员修饰符；访问权限仅作元数据。
-    ---@param options table
-    ---@param result LuaClassBundle.Internal.MemberInfo
-    ---@return LuaClassBundle.Internal.MemberInfo result
     local function flags(options, result)
         for key in pairs(modifiers) do
             local value = options[key]
@@ -300,10 +217,6 @@ factories['class.descriptors']   = function(require)
         return result
     end
 
-    --- 创建字段描述；table 默认值须用 shared 包装或改用 factory。
-    ---@param value any 默认值，或 Class.shared 返回的显式共享值。
-    ---@param options? LuaClassBundle.FieldOptions
-    ---@return LuaClassBundle.FieldDescriptor descriptor
     function M.field(value, options)
         if options == nil then options = {} end
         M.keys(options, { type = true, readonly = true, visibility = true }, 'field')
@@ -325,17 +238,10 @@ factories['class.descriptors']   = function(require)
         }))
     end
 
-    --- 显式声明共享默认引用；不会复制或释放该值。
-    ---@param value any
-    ---@return LuaClassBundle.SharedValue shared
     function M.shared(value)
         return make { kind = 'shared', value = value }
     end
 
-    --- 创建由工厂初始化的字段；函数接收实例或声明静态字段的类。
-    ---@param fn fun(owner: LuaClassBundle.Instance|LuaClassBundle.Class): any
-    ---@param options? LuaClassBundle.FieldOptions
-    ---@return LuaClassBundle.FieldDescriptor descriptor
     function M.factory(fn, options)
         assert(type(fn) == 'function', 'factory must be a function')
         local descriptor = M.field(nil, options)
@@ -354,9 +260,6 @@ factories['class.descriptors']   = function(require)
         visibility = true,
     }
 
-    --- 创建方法描述；有 params 时逐次检查参数和返回值数量与类型。
-    ---@param options LuaClassBundle.MethodOptions
-    ---@return LuaClassBundle.MethodDescriptor descriptor
     function M.method(options)
         M.keys(options, methodKeys, 'method')
         assert(options.body == nil or type(options.body) == 'function', 'invalid method body')
@@ -372,18 +275,11 @@ factories['class.descriptors']   = function(require)
         return make(info)
     end
 
-    --- 创建抽象方法签名，适用于接口或抽象类。
-    ---@param params LuaClassBundle.Type[]
-    ---@param returns? LuaClassBundle.Type[] 省略时表示零返回值。
-    ---@return LuaClassBundle.MethodDescriptor signature
     function M.signature(params, returns)
         assert(params ~= nil, 'signature requires params')
         return M.method { params = params, returns = returns == nil and {} or returns, abstract = true }
     end
 
-    --- 合并具备显式参数签名的方法；重复签名会报错。
-    ---@param items LuaClassBundle.MethodDescriptor[] 非空重载候选数组。
-    ---@return LuaClassBundle.OverloadDescriptor overload
     function M.overload(items)
         local list = M.list(items, 'overload', function(item)
             local info = descriptors[item]
@@ -401,9 +297,6 @@ factories['class.descriptors']   = function(require)
         return make { kind = 'overload', items = list }
     end
 
-    --- 创建属性描述；至少声明 getter 或 setter。
-    ---@param options LuaClassBundle.PropertyOptions
-    ---@return LuaClassBundle.PropertyDescriptor descriptor
     function M.property(options)
         M.keys(options, {
             type       = true,
@@ -429,10 +322,6 @@ factories['class.descriptors']   = function(require)
         }))
     end
 
-    --- 创建同步事件描述。
-    ---@param params? LuaClassBundle.Type[] 事件实参类型，省略表示无参数。
-    ---@param options? LuaClassBundle.EventOptions
-    ---@return LuaClassBundle.EventDescriptor descriptor
     function M.event(params, options)
         if options == nil then options = {} end
         M.keys(options, { visibility = true }, 'event')
@@ -441,9 +330,6 @@ factories['class.descriptors']   = function(require)
         }))
     end
 
-    --- 将普通函数或方法描述转换为内部记录。
-    ---@param value LuaClassBundle.MethodDeclaration
-    ---@return LuaClassBundle.Internal.MemberInfo info
     function M.methodInfo(value)
         if type(value) == 'function' then return { kind = 'method', body = value } end
         local info = descriptors[value]
@@ -452,11 +338,6 @@ factories['class.descriptors']   = function(require)
         return info
     end
 
-    --- 复制声明树并替换泛型类型；字段默认值和共享外部值保持身份。
-    ---@param value any
-    ---@param bindings? table<LuaClassBundle.Type, LuaClassBundle.Type>
-    ---@param seen? table<table, any>
-    ---@return any snapshot
     function M.snapshot(value, bindings, seen)
         if T.info(value) then return T.substitute(value, bindings or {}) end
         if type(value) ~= 'table' then return value end
@@ -485,10 +366,6 @@ factories['class.dispatch']      = function(require)
     local D = (require) 'class.descriptors'
     local M = {}
 
-    --- 精确校验打包值的数量和类型，包括尾随 nil。
-    ---@param values LuaClassBundle.Internal.Packed
-    ---@param signature LuaClassBundle.Type[]
-    ---@param context string 错误消息上下文。
     function M.checkArgs(values, signature, context)
         if values.n ~= #signature then
             error(context .. ': expected ' .. #signature .. ' values, got ' .. values.n, 3)
@@ -498,9 +375,6 @@ factories['class.dispatch']      = function(require)
         end
     end
 
-    --- 展开普通方法或重载描述符，得到内部候选列表。
-    ---@param descriptor LuaClassBundle.MethodDeclaration
-    ---@return LuaClassBundle.Internal.MemberInfo[] candidates
     function M.candidates(descriptor)
         local info = D.methodInfo(descriptor)
         if info.kind == 'method' then return { info } end
@@ -509,10 +383,6 @@ factories['class.dispatch']      = function(require)
         return result
     end
 
-    --- 检查候选是否接受实参；未签名方法不限制参数。
-    ---@param candidate LuaClassBundle.Internal.MemberInfo
-    ---@param args LuaClassBundle.Internal.Packed
-    ---@return boolean accepts
     local function accepts(candidate, args)
         if not candidate.params then return true end
         if args.n ~= #candidate.params then return false end
@@ -522,10 +392,6 @@ factories['class.dispatch']      = function(require)
         return true
     end
 
-    --- 判断 a 是否在全部参数位置不宽于 b，且至少一处更具体。
-    ---@param a LuaClassBundle.Internal.MemberInfo
-    ---@param b LuaClassBundle.Internal.MemberInfo
-    ---@return boolean dominates
     local function dominates(a, b)
         if not b.params then return a.params ~= nil end
         if not a.params then return false end
@@ -537,11 +403,6 @@ factories['class.dispatch']      = function(require)
         return strict
     end
 
-    --- 选择唯一不被其他匹配候选支配的方法；无匹配或歧义时抛错。
-    ---@param candidates LuaClassBundle.Internal.MemberInfo[]
-    ---@param args LuaClassBundle.Internal.Packed
-    ---@param context string
-    ---@return LuaClassBundle.Internal.MemberInfo candidate
     function M.select(candidates, args, context)
         local applicable = {}
         for _, candidate in ipairs(candidates) do
@@ -566,11 +427,6 @@ factories['class.dispatch']      = function(require)
         return winner
     end
 
-    --- 构造分派函数；单个未签名的普通方法直接返回原函数。
-    ---@param candidates LuaClassBundle.Internal.MemberInfo[]
-    ---@param context string
-    ---@param instanceMethod boolean 是否从参数中分离实例 self。
-    ---@return function callable
     function M.compile(candidates, context, instanceMethod)
         if #candidates == 1 and not candidates[1].params and not candidates[1].abstract then
             return candidates[1].body
@@ -601,17 +457,9 @@ factories['class.events']        = function(require)
     local Dispatch = (require) 'class.dispatch'
     local M        = {}
 
-    --- 创建事件端点及其关闭函数；关闭后拒绝订阅和新的派发。
-    ---@param signature LuaClassBundle.Type[] 事件参数签名。
-    ---@param context string 错误消息上下文。
-    ---@return LuaClassBundle.EventEndpoint endpoint
-    ---@return fun() close
     function M.new(signature, context)
         local listeners, closed = {}, false
         local methods = {}
-        --- 注册同步监听器；取消函数可重复调用，不影响已创建的派发快照。
-        ---@param callback function
-        ---@return fun() cancel
         function methods:subscribe(callback)
             assert(not closed, context .. ': event disposed')
             assert(type(callback) == 'function', context .. ': listener must be a function')
@@ -628,8 +476,6 @@ factories['class.events']        = function(require)
             end
         end
 
-        --- 先校验参数，再按快照顺序同步调用；异常原样传播并中断本轮派发。
-        ---@param ... any
         function methods:emit(...)
             assert(not closed, context .. ': event disposed')
             local args = table.pack(...)
@@ -644,7 +490,6 @@ factories['class.events']        = function(require)
             __newindex = function() error(context .. ': event endpoint is readonly', 2) end,
             __metatable = 'Class event',
         })
-        --- 关闭端点并释放监听器引用。
         local function close()
             closed = true
             for _, slot in ipairs(listeners) do slot.callback = nil end
@@ -656,223 +501,12 @@ factories['class.events']        = function(require)
     return M
 end
 factories['class.runtime']       = function(require)
-    --- 由类库管理的运行时类型标识；不能通过名称冒充其他类型。
-    ---@class LuaClassBundle.Type
-
-    --- 类实例支持动态字段；dispose 会按继承链清理资源和实例事件。
-    ---@class LuaClassBundle.Instance
-    ---@field dispose fun(self: LuaClassBundle.Instance) 幂等地释放实例资源。
-    ---@field [string] any
-
-    --- 类对象；开放泛型和抽象类不能直接实例化。
-    ---@class LuaClassBundle.Class: LuaClassBundle.Type
-    ---@overload fun(...: any): LuaClassBundle.Instance
-    ---@field of fun(self: LuaClassBundle.Class, ...: LuaClassBundle.Type): LuaClassBundle.Class|LuaClassBundle.Type 具体化开放泛型；含未绑定参数时返回类型引用。
-    ---@field [string] any
-
-    --- 接口是名义契约，不能实例化。
-    ---@class LuaClassBundle.Interface: LuaClassBundle.Type
-    ---@field of fun(self: LuaClassBundle.Interface, ...: LuaClassBundle.Type): LuaClassBundle.Interface|LuaClassBundle.Type 具体化开放泛型接口。
-
-    ---@alias LuaClassBundle.Visibility "public"|"protected"|"private"
-    ---@alias LuaClassBundle.MethodDeclaration function|LuaClassBundle.MethodDescriptor|LuaClassBundle.OverloadDescriptor
-
-    --- 只读基础类型表；nil 和 function 使用方括号访问。
-    ---@class LuaClassBundle.BuiltinTypes
-    ---@field any LuaClassBundle.Type 接受任何值，包括 nil。
-    ---@field boolean LuaClassBundle.Type
-    ---@field number LuaClassBundle.Type 包含 Lua 整数和浮点数。
-    ---@field string LuaClassBundle.Type
-    ---@field table LuaClassBundle.Type
-    ---@field thread LuaClassBundle.Type
-    ---@field userdata LuaClassBundle.Type
-    ---@field cdata LuaClassBundle.Type 仅当宿主 type(value) 返回 cdata 时匹配。
-    ---@field ["nil"] LuaClassBundle.Type
-    ---@field ["function"] LuaClassBundle.Type
-
-    --- 字段的声明选项。
-    ---@class LuaClassBundle.FieldOptions
-    ---@field type? LuaClassBundle.Type 不设置时不检查字段值的类型。
-    ---@field readonly? boolean 仅允许在初始化和构造期间赋值。
-    ---@field visibility? LuaClassBundle.Visibility 仅作为约定和反射元数据，不进行访问控制。
-
-    --- 方法描述选项；params 不包含实例 self。
-    ---@class LuaClassBundle.MethodOptions
-    ---@field params? LuaClassBundle.Type[] 显式参数类型；设置后 returns 默认表示零返回值。
-    ---@field returns? LuaClassBundle.Type[] 必须与实际返回值数量和类型一致。
-    ---@field body? function 普通或静态方法实现；abstract 方法不得提供实现。
-    ---@field virtual? boolean
-    ---@field override? boolean
-    ---@field final? boolean
-    ---@field abstract? boolean
-    ---@field visibility? LuaClassBundle.Visibility
-
-    --- 属性声明选项；抽象属性用 true 声明需要的访问器。
-    ---@class LuaClassBundle.PropertyOptions
-    ---@field type? LuaClassBundle.Type
-    ---@field get? function|boolean 属性读取函数，或抽象属性的 true。
-    ---@field set? function|boolean 属性写入函数，或抽象属性的 true。
-    ---@field virtual? boolean
-    ---@field override? boolean
-    ---@field final? boolean
-    ---@field abstract? boolean
-    ---@field visibility? LuaClassBundle.Visibility
-
-    ---@class LuaClassBundle.EventOptions
-    ---@field visibility? LuaClassBundle.Visibility
-
-    --- 下列描述符均为不暴露内部字段的声明值。
-    ---@class LuaClassBundle.FieldDescriptor
-
-    ---@class LuaClassBundle.SharedValue
-
-    ---@class LuaClassBundle.MethodDescriptor
-
-    ---@class LuaClassBundle.OverloadDescriptor
-
-    ---@class LuaClassBundle.PropertyDescriptor
-
-    ---@class LuaClassBundle.EventDescriptor
-
-    --- 实例事件或静态事件的只读端点。
-    ---@class LuaClassBundle.EventEndpoint
-    ---@field subscribe fun(self: LuaClassBundle.EventEndpoint, callback: function): fun() 按顺序订阅，返回可重复调用的取消函数。
-    ---@field emit fun(self: LuaClassBundle.EventEndpoint, ...: any) 同步按快照派发；监听器异常会中止并传播。
-
-    --- 类和静态成员支持的声明分组。
-    ---@class LuaClassBundle.MemberGroups
-    ---@field fields? table<string, LuaClassBundle.FieldDescriptor>
-    ---@field properties? table<string, LuaClassBundle.PropertyDescriptor>
-    ---@field methods? table<string, LuaClassBundle.MethodDeclaration>
-    ---@field events? table<string, LuaClassBundle.EventDescriptor>
-
-    --- 类定义；extends 为单一基类，implements 为接口数组。
-    ---@class LuaClassBundle.Definition: LuaClassBundle.MemberGroups
-    ---@field extends? LuaClassBundle.Type
-    ---@field implements? LuaClassBundle.Type[]
-    ---@field generics? LuaClassBundle.Type[]
-    ---@field static? LuaClassBundle.MemberGroups
-    ---@field operators? table<string, function> Lua 元方法名称与实现。
-    ---@field ctor? LuaClassBundle.MethodDeclaration
-    ---@field dispose? fun(self: LuaClassBundle.Instance) 按派生类到基类的顺序调用。
-    ---@field abstract? boolean
-    ---@field sealed? boolean
-
-    --- 接口声明不允许字段、静态成员、构造器、dispose 或运算符。
-    ---@class LuaClassBundle.InterfaceDefinition
-    ---@field extends? LuaClassBundle.Type[]
-    ---@field generics? LuaClassBundle.Type[]
-    ---@field properties? table<string, LuaClassBundle.PropertyDescriptor>
-    ---@field methods? table<string, LuaClassBundle.MethodDescriptor|LuaClassBundle.OverloadDescriptor>
-    ---@field events? table<string, LuaClassBundle.EventDescriptor>
-
-    --- 方法重载的反射快照。
-    ---@class LuaClassBundle.OverloadDescription
-    ---@field owner LuaClassBundle.Type
-    ---@field params? LuaClassBundle.Type[] 未签名的普通方法没有参数描述。
-    ---@field returns? LuaClassBundle.Type[]
-    ---@field virtual? boolean
-    ---@field override? boolean
-    ---@field final? boolean
-    ---@field abstract? boolean
-    ---@field visibility LuaClassBundle.Visibility
-
-    --- 成员反射快照；不同成员种类只提供其适用的附加字段。
-    ---@class LuaClassBundle.MemberDescription
-    ---@field name string
-    ---@field kind "field"|"property"|"method"|"event"
-    ---@field owner LuaClassBundle.Type
-    ---@field static boolean
-    ---@field type? LuaClassBundle.Type
-    ---@field visibility LuaClassBundle.Visibility
-    ---@field readonly boolean
-    ---@field virtual? boolean
-    ---@field override? boolean
-    ---@field final? boolean
-    ---@field abstract? boolean
-    ---@field readable? boolean 仅属性提供。
-    ---@field writable? boolean 仅属性提供。
-    ---@field overloads? LuaClassBundle.OverloadDescription[] 仅方法提供。
-    ---@field params? LuaClassBundle.Type[] 仅事件提供。
-
-    --- 类或接口的反射快照；修改快照不会修改原类型。
-    ---@class LuaClassBundle.TypeDescription
-    ---@field name string
-    ---@field kind "class"|"interface"
-    ---@field base? LuaClassBundle.Type
-    ---@field interfaces LuaClassBundle.Type[]
-    ---@field abstract boolean
-    ---@field sealed boolean
-    ---@field generic? LuaClassBundle.Type
-    ---@field open boolean
-    ---@field parameters LuaClassBundle.Type[]
-    ---@field arguments LuaClassBundle.Type[]
-    ---@field members LuaClassBundle.MemberDescription[]
-    ---@field operators string[]
-
-    --- 打包后的实参数量与数值索引；保留中间和末尾的 nil。
-    ---@class LuaClassBundle.Internal.Packed
-    ---@field n integer
-    ---@field [integer] any
-
-    --- 内部类型记录；不同类型种类只使用部分字段。
-    ---@class LuaClassBundle.Internal.TypeInfo
-    ---@field kind string
-    ---@field name string
-    ---@field value? LuaClassBundle.Type
-    ---@field constraints? LuaClassBundle.Type[]
-    ---@field base any 具体基类、开放类型引用或 nil。
-    ---@field interfaces? LuaClassBundle.Type[]
-    ---@field template? boolean
-    ---@field generic? LuaClassBundle.Type
-    ---@field args? LuaClassBundle.Type[]
-    ---@field specialize? function
-    ---@field [string] any
-
-    --- 内部成员描述记录，不属于公开反射结果。
-    ---@class LuaClassBundle.Internal.MemberInfo
-    ---@field kind string
-    ---@field name? string
-    ---@field owner? LuaClassBundle.Type
-    ---@field type? LuaClassBundle.Type
-    ---@field params? LuaClassBundle.Type[]
-    ---@field returns? LuaClassBundle.Type[]
-    ---@field body? function
-    ---@field abstract? boolean
-    ---@field virtual? boolean
-    ---@field override? boolean
-    ---@field final? boolean
-    ---@field visibility? LuaClassBundle.Visibility
-    ---@field [string] any
-
-    --- 使用弱键表保存的实例内部状态。
-    ---@class LuaClassBundle.Internal.InstanceState
-    ---@field class LuaClassBundle.Class
-    ---@field values table<any, any>
-    ---@field closers table<string, fun()>
-    ---@field constructing boolean
-    ---@field disposed? boolean
-    ---@field called? table<LuaClassBundle.Class, boolean>
-    ---@field activeCtor? LuaClassBundle.Class
 
     local T        = (require) 'class.types'
     local D        = (require) 'class.descriptors'
     local Dispatch = (require) 'class.dispatch'
     local Events   = (require) 'class.events'
 
-    --- 类库公开入口；静态注解不会取代运行时的类型与契约检查。
-    ---@class LuaClassBundle.API
-    ---@field types LuaClassBundle.BuiltinTypes
-    ---@field field fun(value: any, options?: LuaClassBundle.FieldOptions): LuaClassBundle.FieldDescriptor 创建字段；table 默认值须使用 factory 或 shared。
-    ---@field factory fun(fn: function, options?: LuaClassBundle.FieldOptions): LuaClassBundle.FieldDescriptor 每个实例或声明类调用工厂初始化字段。
-    ---@field shared fun(value: any): LuaClassBundle.SharedValue 显式共享默认引用，不复制或释放外部值。
-    ---@field method fun(options: LuaClassBundle.MethodOptions): LuaClassBundle.MethodDescriptor 创建方法声明，可选参数和返回值签名。
-    ---@field signature fun(params: LuaClassBundle.Type[], returns?: LuaClassBundle.Type[]): LuaClassBundle.MethodDescriptor 创建接口或抽象方法签名。
-    ---@field overload fun(items: LuaClassBundle.MethodDescriptor[]): LuaClassBundle.OverloadDescriptor 创建按参数类型和数量分派的重载集。
-    ---@field property fun(options: LuaClassBundle.PropertyOptions): LuaClassBundle.PropertyDescriptor 创建属性声明。
-    ---@field event fun(params?: LuaClassBundle.Type[], options?: LuaClassBundle.EventOptions): LuaClassBundle.EventDescriptor 创建同步事件声明。
-    ---@field optional fun(value: LuaClassBundle.Type): LuaClassBundle.Type 创建允许 nil 的类型。
-    ---@field typeof fun(value: any): LuaClassBundle.Type|nil 获取实例类或基础类型；未知宿主类型可能返回 nil。
     local Class    = {
         types = setmetatable({}, {
             __index = T.builtins,
@@ -890,18 +524,12 @@ factories['class.runtime']       = function(require)
     end
     Class.optional, Class.typeof = T.optional, T.typeof
 
-    --- 浅复制映射；不复制被引用的值。
-    ---@param source table|nil
-    ---@return table<any, any> copy
     local function copy(source)
         local result = {}
         for key, value in pairs(source or {}) do result[key] = value end
         return result
     end
 
-    --- 返回排序后的成员名，并拒绝非字符串名称。
-    ---@param source table
-    ---@return string[] keys
     local function sortedKeys(source)
         local keys = {}
         for key in pairs(source) do
@@ -912,18 +540,10 @@ factories['class.runtime']       = function(require)
         return keys
     end
 
-    --- 创建泛型类型参数；所有基类或接口约束必须同时满足。
-    ---@param name string 参数名称，同一泛型定义内不得重复。
-    ---@param constraints? LuaClassBundle.Type[] 具体基类和接口约束。
-    ---@return LuaClassBundle.Type parameter 泛型参数标识。
     function Class.param(name, constraints)
         return T.param(name, D.list(constraints == nil and {} or constraints, 'constraints', T.requireType))
     end
 
-    --- 检查值是否匹配基础类型、类或名义接口；开放类型不能作为检查目标。
-    ---@param value any 待检查的值。
-    ---@param expected LuaClassBundle.Type 已具体化的目标类型。
-    ---@return boolean matches
     function Class.is(value, expected)
         return T.matches(value, expected)
     end
@@ -956,9 +576,6 @@ factories['class.runtime']       = function(require)
     local groups = { fields = 'field', properties = 'property', methods = 'method', events = 'event' }
     local define, instantiate, specialize
 
-    --- 验证并安装允许的 Lua 元方法。
-    ---@param meta LuaClassBundle.Internal.TypeInfo
-    ---@param declarations? table<string, function>
     local function addOperators(meta, declarations)
         for key, fn in pairs(declarations or {}) do
             assert(operatorNames[key], 'unsupported or reserved operator ' .. tostring(key))
@@ -967,11 +584,6 @@ factories['class.runtime']       = function(require)
         end
     end
 
-    --- 验证类型是指定种类且不含未绑定的泛型参数。
-    ---@param value any
-    ---@param kind "class"|"interface"
-    ---@param context string
-    ---@return LuaClassBundle.Internal.TypeInfo info
     local function requireClosed(value, kind, context)
         local info = T.info(value)
         assert(info and info.kind == kind and not T.open(value),
@@ -979,9 +591,6 @@ factories['class.runtime']       = function(require)
         return info
     end
 
-    --- 检查可选类型描述符是否已具体化。
-    ---@param value LuaClassBundle.Type|nil
-    ---@param context string
     local function validateType(value, context)
         if value then
             T.requireType(value)
@@ -989,27 +598,16 @@ factories['class.runtime']       = function(require)
         end
     end
 
-    --- 检查方法或事件签名中的所有类型是否已具体化。
-    ---@param info LuaClassBundle.Internal.MemberInfo
-    ---@param context string
     local function validateSignature(info, context)
         for _, key in ipairs { 'params', 'returns' } do
             for _, value in ipairs(info[key] or {}) do validateType(value, context) end
         end
     end
 
-    --- 对比两个方法的参数和返回值签名。
-    ---@param a LuaClassBundle.Internal.MemberInfo
-    ---@param b LuaClassBundle.Internal.MemberInfo
-    ---@return boolean compatible
     local function compatible(a, b)
         return T.sameList(a.params, b.params) and T.sameList(a.returns, b.returns)
     end
 
-    --- 检查 override 是否对应可覆盖且非 final 的基类成员。
-    ---@param current LuaClassBundle.Internal.MemberInfo
-    ---@param previous LuaClassBundle.Internal.MemberInfo
-    ---@param context string
     local function checkOverride(current, previous, context)
         assert(current.override, context .. ': inherited member requires override = true')
         assert(not previous.final, context .. ': cannot override final member')
@@ -1017,14 +615,6 @@ factories['class.runtime']       = function(require)
             context .. ': base member is not virtual')
     end
 
-    --- 合并继承重载和当前声明，并编译有效方法。
-    ---@param value LuaClassBundle.MethodDeclaration
-    ---@param inherited LuaClassBundle.Internal.MemberInfo|nil
-    ---@param owner LuaClassBundle.Type
-    ---@param name string
-    ---@param isStatic boolean
-    ---@param isInterface boolean
-    ---@return LuaClassBundle.Internal.MemberInfo member
     local function methodMember(value, inherited, owner, name, isStatic, isInterface)
         local candidates, own = {}, Dispatch.candidates(value)
         local template = T.info(owner).template
@@ -1077,11 +667,6 @@ factories['class.runtime']       = function(require)
         }
     end
 
-    --- 验证成员分组、继承冲突和修饰符，记录字段初始化顺序。
-    ---@param meta LuaClassBundle.Internal.TypeInfo
-    ---@param declarations LuaClassBundle.MemberGroups|nil
-    ---@param isStatic boolean
-    ---@param isInterface boolean
     local function addMembers(meta, declarations, isStatic, isInterface)
         declarations = declarations or {}
         if isStatic then D.keys(declarations, groups, 'static') end
@@ -1150,10 +735,6 @@ factories['class.runtime']       = function(require)
         end
     end
 
-    --- 合并多接口契约；相同签名的冲突不会静默覆盖。
-    ---@param destination table<string, LuaClassBundle.Internal.MemberInfo>
-    ---@param source table<string, LuaClassBundle.Internal.MemberInfo>
-    ---@param context string
     local function mergeContract(destination, source, context)
         for name, member in pairs(source) do
             local existing = destination[name]
@@ -1188,10 +769,6 @@ factories['class.runtime']       = function(require)
         end
     end
 
-    --- 检查成员是否完整实现接口要求。
-    ---@param implementation LuaClassBundle.Internal.MemberInfo|nil
-    ---@param requirement LuaClassBundle.Internal.MemberInfo
-    ---@return boolean satisfies
     local function satisfies(implementation, requirement)
         if not implementation or implementation.kind ~= requirement.kind then return false end
         if requirement.kind == 'method' then
@@ -1214,9 +791,6 @@ factories['class.runtime']       = function(require)
         return T.sameList(implementation.params, requirement.params)
     end
 
-    --- 判断成员或其重载集中是否仍有抽象实现。
-    ---@param member LuaClassBundle.Internal.MemberInfo
-    ---@return boolean|nil abstract
     local function hasAbstract(member)
         if member.kind == 'method' then
             for _, candidate in ipairs(member.candidates) do
@@ -1226,11 +800,6 @@ factories['class.runtime']       = function(require)
         return member.abstract
     end
 
-    --- 读取方法、属性或内部存储中的成员值。
-    ---@param member LuaClassBundle.Internal.MemberInfo
-    ---@param receiver LuaClassBundle.Instance|LuaClassBundle.Type
-    ---@param values table
-    ---@return any value
     local function readMember(member, receiver, values)
         if member.kind == 'method' then return member.call end
         if member.kind == 'property' then
@@ -1240,12 +809,6 @@ factories['class.runtime']       = function(require)
         return values[member.name]
     end
 
-    --- 对每次字段或属性写入执行 readonly 和类型检查。
-    ---@param member LuaClassBundle.Internal.MemberInfo
-    ---@param receiver LuaClassBundle.Instance|LuaClassBundle.Type
-    ---@param values table
-    ---@param value any
-    ---@param initializing boolean
     local function writeMember(member, receiver, values, value, initializing)
         if member.kind == 'property' then
             assert(type(member.set) == 'function', member.name .. ': property is readonly')
@@ -1260,10 +823,6 @@ factories['class.runtime']       = function(require)
         end
     end
 
-    --- 解析类对象的静态成员和泛型具体化入口。
-    ---@param token LuaClassBundle.Class|LuaClassBundle.Interface
-    ---@param key any
-    ---@return any value
     local function classIndex(token, key)
         local meta = T.info(token)
         if key == 'of' then
@@ -1282,10 +841,6 @@ factories['class.runtime']       = function(require)
         if meta.members[key] then error(meta.name .. '.' .. tostring(key) .. ': instance member', 2) end
     end
 
-    --- 静态赋值始终写入成员声明类的存储。
-    ---@param token LuaClassBundle.Class|LuaClassBundle.Interface
-    ---@param key any
-    ---@param value any
     local function classNewIndex(token, key, value)
         local meta = T.info(token)
         assert(not meta.template, meta.name .. ': specialize generic before accessing members')
@@ -1295,8 +850,6 @@ factories['class.runtime']       = function(require)
         writeMember(member, member.owner, owner.values, value, owner.initializing)
     end
 
-    --- 幂等清理派生类到基类的钩子，并在错误时仍关闭全部实例事件。
-    ---@param instance LuaClassBundle.Instance
     local function dispose(instance)
         local state = T.state(instance)
         assert(state, 'dispose expects a Class instance')
@@ -1321,10 +874,6 @@ factories['class.runtime']       = function(require)
         end
     end
 
-    --- 读取受管理成员或动态实例字段。
-    ---@param instance LuaClassBundle.Instance
-    ---@param key any
-    ---@return any value
     local function instanceIndex(instance, key)
         local state = T.state(instance)
         if key == 'dispose' then return dispose end
@@ -1335,10 +884,6 @@ factories['class.runtime']       = function(require)
         return state.values[key]
     end
 
-    --- 写入受管理成员或动态字段，禁止通过实例访问静态成员。
-    ---@param instance LuaClassBundle.Instance
-    ---@param key any
-    ---@param value any
     local function instanceNewIndex(instance, key, value)
         local state, meta = T.state(instance), T.info(T.state(instance).class)
         assert(key ~= 'dispose', 'dispose is reserved')
@@ -1351,9 +896,6 @@ factories['class.runtime']       = function(require)
         end
     end
 
-    --- 查找当前类及其基类链上最近声明的构造器。
-    ---@param token LuaClassBundle.Type|nil
-    ---@return LuaClassBundle.Type|nil owner
     local function nearestCtor(token)
         while token do
             local meta = T.info(token)
@@ -1362,10 +904,6 @@ factories['class.runtime']       = function(require)
         end
     end
 
-    --- 调用最近的构造器，并检测缺失或重复的基类构造调用。
-    ---@param instance LuaClassBundle.Instance
-    ---@param token LuaClassBundle.Type|nil
-    ---@param ... any
     local function invokeCtor(instance, token, ...)
         local state = T.state(instance)
         local owner = nearestCtor(token)
@@ -1383,13 +921,6 @@ factories['class.runtime']       = function(require)
         assert(not required or state.called[required], meta.name .. ': missing base constructor call')
     end
 
-    --- 从声明当前方法的类的直接基类开始调用方法或构造器。
-    --- 基类构造器必须在当前类的活动构造器中显式调用一次。
-    ---@param instance LuaClassBundle.Instance 当前实例。
-    ---@param declaring LuaClassBundle.Class 声明当前方法的类，可为开放泛型定义。
-    ---@param name string 基类方法名；构造器使用 "ctor"。
-    ---@param ... any 转发给基类方法或构造器的参数。
-    ---@return any ... 基类方法的返回值；构造器不返回值。
     function Class.super(instance, declaring, name, ...)
         local state = T.state(instance)
         assert(state, 'super expects a Class instance')
@@ -1410,10 +941,6 @@ factories['class.runtime']       = function(require)
         return member.call(instance, ...)
     end
 
-    --- 初始化实例事件和字段，随后执行构造链；失败时关闭内部事件。
-    ---@param token LuaClassBundle.Class|LuaClassBundle.Interface
-    ---@param ... any 构造参数。
-    ---@return LuaClassBundle.Instance instance
     instantiate = function(token, ...)
         local meta = T.info(token)
         assert(meta.kind == 'class', meta.name .. ': interfaces cannot be instantiated')
@@ -1449,9 +976,6 @@ factories['class.runtime']       = function(require)
         return instance
     end
 
-    --- 验证类或接口的顶层声明选项。
-    ---@param spec table
-    ---@param isInterface boolean
     local function validateDefinition(spec, isInterface)
         D.keys(spec, definitionKeys, 'class definition')
         for _, key in ipairs {
@@ -1479,9 +1003,6 @@ factories['class.runtime']       = function(require)
         end
     end
 
-    --- 拒绝重复、未声明或不属于此定义的泛型参数。
-    ---@param spec table
-    ---@param parameters LuaClassBundle.Type[]
     local function validateParameters(spec, parameters)
         local allowed, names = {}, {}
         for _, param in ipairs(parameters) do
@@ -1491,7 +1012,6 @@ factories['class.runtime']       = function(require)
             allowed[param], names[info.name] = true, true
         end
         local visited = {}
-        ---@param value any
         local function walk(value)
             local info = T.info(value)
             if info then
@@ -1514,15 +1034,6 @@ factories['class.runtime']       = function(require)
         walk(spec)
     end
 
-    --- 创建开放类型或具体类型，解析继承、成员与接口契约。
-    ---@overload fun(name: string, original: any, isInterface: false, generic?: LuaClassBundle.Type, arguments?: LuaClassBundle.Type[]): LuaClassBundle.Class
-    ---@overload fun(name: string, original: any, isInterface: true, generic?: LuaClassBundle.Type, arguments?: LuaClassBundle.Type[]): LuaClassBundle.Interface
-    ---@param name string
-    ---@param original any
-    ---@param isInterface boolean
-    ---@param generic? LuaClassBundle.Type
-    ---@param arguments? LuaClassBundle.Type[]
-    ---@return LuaClassBundle.Class|LuaClassBundle.Interface type
     define = function(name, original, isInterface, generic, arguments)
         assert(type(name) == 'string' and name ~= '', 'type needs a name')
         local spec = D.snapshot(original)
@@ -1646,10 +1157,6 @@ factories['class.runtime']       = function(require)
     end
 
     local cacheResult, cachePending = {}, {}
-    --- 按类型身份缓存泛型具体化结果；失败时清理进行中的标记。
-    ---@param generic LuaClassBundle.Class|LuaClassBundle.Interface
-    ---@param ... LuaClassBundle.Type 实际类型或尚未绑定的类型参数。
-    ---@return LuaClassBundle.Type specialized 具体类型或含未绑定参数的类型引用。
     specialize = function(generic, ...)
         local meta = T.info(generic)
         local args = table.pack(...)
@@ -1691,26 +1198,14 @@ factories['class.runtime']       = function(require)
         return result
     end
 
-    --- 定义类；声明表会被快照，类对象通过调用语法创建实例。
-    ---@param name string 类名，仅用于显示和诊断，不决定类型身份。
-    ---@param spec? LuaClassBundle.Definition 类声明，省略时创建空类。
-    ---@return LuaClassBundle.Class class
     function Class.define(name, spec)
         return define(name, spec == nil and {} or spec, false)
     end
 
-    --- 定义不可实例化的名义接口，支持继承多个接口。
-    ---@param name string 接口名，仅用于显示和诊断。
-    ---@param spec? LuaClassBundle.InterfaceDefinition 接口声明。
-    ---@return LuaClassBundle.Interface interface
     function Class.interface(name, spec)
         return define(name, spec == nil and {} or spec, true)
     end
 
-    --- 从具体类或实例向基类查找最近的同名泛型参数；找不到时抛错。
-    ---@param value LuaClassBundle.Instance|LuaClassBundle.Class|LuaClassBundle.Interface 实例或具体类型。
-    ---@param name string 泛型参数名。
-    ---@return LuaClassBundle.Type argument 对应的实际类型。
     function Class.typearg(value, name)
         local state = T.state(value)
         local token = state and state.class or value
@@ -1727,10 +1222,6 @@ factories['class.runtime']       = function(require)
         error('unknown type argument ' .. tostring(name), 2)
     end
 
-    --- 根据显式元数据或下划线命名约定推断可见性。
-    ---@param name string
-    ---@param explicit? LuaClassBundle.Visibility
-    ---@return LuaClassBundle.Visibility visibility
     local function visibility(name, explicit)
         if explicit then return explicit end
         if name:sub(1, 2) == '__' then return 'private' end
@@ -1738,9 +1229,6 @@ factories['class.runtime']       = function(require)
         return 'public'
     end
 
-    --- 返回类或接口的反射快照，不暴露可修改的内部注册表。
-    ---@param token LuaClassBundle.Class|LuaClassBundle.Interface 需要描述的类型。
-    ---@return LuaClassBundle.TypeDescription description 成员、继承和泛型信息的快照。
     function Class.describe(token)
         local meta = T.info(token)
         assert(meta and (meta.kind == 'class' or meta.kind == 'interface'), 'describe expects a class or interface')
@@ -1804,7 +1292,6 @@ factories['class.runtime']       = function(require)
     return Class
 end
 factories['class']               = function(require)
-    --- 模块入口；公开类型和函数注解定义在 class.runtime。
     return (require) 'class.runtime'
 end
 local function import(name)
@@ -1819,6 +1306,6 @@ local function import(name)
     loaded[name] = result
     return result
 end
----@type LuaClassBundle.API
+---@type LuaClass.API
 local class = import 'class'
 return class

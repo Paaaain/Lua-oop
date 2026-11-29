@@ -1,6 +1,59 @@
 # Class API
 
 入口：`local Class = require("class")`。单文件版返回同一形状的 API。
+安装方式与可运行示例见 [README](../README.md#可运行示例)。
+
+### LuaLS 类型声明
+
+所有 API、内部类型及函数说明统一维护在 [`class.d.lua`](../class.d.lua)，
+使用 LuaLS 的 `---@meta`、`---@class`、`---@param`、`---@return`、
+`---@generic` 和 `---@operator`。
+实现文件只保留必要的 `---@type` 绑定，不再维护另一套声明。
+声明文件只供编辑器分析，**不要 require，也不要加入游戏脚本或运行时打包列表**。
+
+源码版直接将仓库放入 LuaLS 工作区即可。单文件版部署时，将根目录的
+`class.d.lua` 与 `dist/class.lua` 一起复制到项目，或将声明文件所在目录加入
+`Lua.workspace.library`。同一工作区只加载一份声明；源码和单文件版共用
+`LuaClass` 命名空间，不再重复定义 `LuaClassBundle`。
+
+`LuaClass.Type<T>` 表示接受 `T` 的运行时类型描述符；基础类型、
+`optional`、`typeof`、`shared`、`field`、`factory`、`property` 及方法描述符
+保留能够表达的泛型关系。`LuaClass.Class<T>` 的调用结果是 `T`：
+
+```lua
+---@class Counter: LuaClass.Instance
+---@field value number
+
+---@type LuaClass.Class<Counter>
+local Counter = Class.define("Counter", {
+    fields = { value = Class.field(0, { type = Class.types.number }) },
+})
+
+local counter = Counter() -- LuaLS 将实例识别为 Counter。
+```
+
+LuaLS 泛型不等同于 `Class.param` / `class:of` 的运行时泛型系统。
+动态成员声明、任意长度的异构参数/返回值签名、开放类型引用及泛型具体化
+不能完全自动推导；必要时为具体类补充 `---@class` / `---@type`。
+声明不会取代运行时的名义类型、签名、约束和可实例化检查。
+
+对于嵌套的属性和方法选项，LuaLS 不一定能从匿名表反推出泛型实参。
+需要保留其精确类型时，先标注选项：
+
+```lua
+---@type LuaClass.PropertyOptions<number>
+local propertyOptions = {
+    type = Class.types.number,
+    get = function(self) return self.value end,
+}
+local property = Class.property(propertyOptions) -- PropertyDescriptor<number>
+
+---@type LuaClass.MethodOptions<fun(self: Counter): number>
+local methodOptions = {
+    body = function(self) return self.value end,
+}
+local method = Class.method(methodOptions) -- MethodDescriptor<fun(self: Counter): number>
+```
 
 ## 0. 完整 API 速查
 
@@ -313,36 +366,7 @@ __concat __eq __lt __le __len __tostring __call __pairs
 
 默认实例表不保存托管字段键，因此默认 pairs/rawget 无法枚举/读取这些字段。需要遍历时实现 `__pairs`；不提供序列化内部状态的后门。
 
-### EmmyLua 编辑器注解
-
-库的 EmmyLua 注解包含 `LuaClass.API`、`LuaClass.Definition`、字段/方法/属性选项、`LuaClass.Type`、`LuaClass.EventEndpoint` 和反射快照类型。编辑器可据此提示公开 API 的参数、返回值和选项；这些名称不会在运行时创建全局变量。
-
-上述 `LuaClass.*` 类型名适用于模块源码；直接使用打包版时，注解类型改为对应的 `LuaClassBundle.*`，例如 `LuaClassBundle.Instance` 和 `LuaClassBundle.EventEndpoint`。两个命名空间分别表示各自的运行时类型，避免在同一工作区索引源码和生成文件时重复定义。
-
-自定义类的字段、方法与构造参数由运行时声明表决定，静态分析器不能自动把任意声明表转换成精确类型。为需要提示的实例和类分别标注：
-
-```lua
-local Class = require("class")
-
----@class Docs.Player: LuaClass.Instance
----@field name string
----@field greet fun(self: Docs.Player): string
-
----@class Docs.PlayerClass: LuaClass.Class
----@overload fun(name: string): Docs.Player
-
-local Player = Class.define("Player", {
-    fields = { name = Class.field("") },
-    ctor = function(self, name) self.name = name end,
-    methods = { greet = function(self) return "Hello, " .. self.name end },
-})
----@cast Player Docs.PlayerClass
-
-local player = Player("Arthas") -- 编辑器可提示 name 和 greet。
-assert(player:greet() == "Hello, Arthas")
-```
-
-`Class:of(...)` 的结果可能是具体类，也可能是含未绑定参数的类型引用；当确定得到具体类时，可以像[泛型示例](../examples/advanced.lua)那样用 `---@class`、`---@overload` 和 `---@cast` 指定具体类的实例形状。`---@cast` 需要支持该注解的语言服务器（如 Lua Language Server 或 EmmyLua Language Server）。注解不验证实际泛型参数或 FFI 指针类型，也不自动生成运行时成员或访问权限。
+可运行示例：[元方法与反射](../examples/operators.lua)、[LuaLS 类型标注](../examples/luals.lua)。
 
 ## 10. 性能与错误边界
 
