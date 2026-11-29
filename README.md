@@ -8,6 +8,9 @@
 推荐使用 Lua 5.3 或 5.4。从仓库根目录运行时，`require 'class'` 会加载源码。
 集成到自己的项目时，可以选用以下一种方式：
 
+- **LuaRocks**：从 [GitHub 发布页](https://github.com/Paaaain/Lua-oop/releases/latest)
+  下载对应的 `.src.rock`，例如 `lua-oop-0.1.0-1.src.rock`。
+  运行 `luarocks install lua-oop-0.1.0-1.src.rock`，然后使用 `local Class = require 'class'`。
 - **源码版**：将 [`class.lua`](class.lua) 和 [`class/`](class/) 放在同一级模块目录，使用 `local Class = require 'class'`。
 - **单文件版**：把 [`dist/class.lua`](dist/class.lua) 放入项目，可直接作为 `class.lua` 使用同样的 `require` 调用，也可以通过宿主的脚本加载器获取它返回的 Class 表。保留仓库目录结构时可用 `local Class = require 'dist.class'`。
 
@@ -64,7 +67,8 @@ lua examples/basic.lua       # 单独运行一个示例
 ## LuaLS 和资源清理
 
 把 [`class.d.lua`](class.d.lua) 放到 LuaLS 工作区或配置的 `Lua.workspace.library`
-中即可为源码版或单文件版提供提示。它只供编辑器分析，**不要在运行时加载或打包**。
+中即可为源码版、LuaRocks 安装和单文件版提供提示。也可在发布页单独下载该文件。
+它只供编辑器分析，**不要在运行时加载或打包**。
 
 `visibility` 仅用于约定和反射，不限制访问。`instance:dispose()` 显式执行清理钩子
 并关闭实例事件，不会因 GC 自动调用；魔兽 handle 等外部资源由你的清理钩子负责释放。
