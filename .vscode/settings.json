@@ -1,3 +1,4 @@
 {
-    "lua.debug.settings.luaArch": "x86"
+    "lua.debug.settings.luaArch": "x86",
+    "lua.debug.settings.cpath": "${workspaceFolder}/bin/?.dll"
 }
