@@ -1,0 +1,51 @@
+// Class declarations use JavaScript-style syntax; bodies contain Lua.
+lua {
+    local suffix = ' points'
+}
+
+class Counter {
+    public readonly id;
+    _value = 0;
+    history = {};
+    static unit = 'points';
+
+    constructor(id, value) {
+        this.id = id
+        this._value = value
+    }
+
+    get value() {
+        return this._value
+    }
+
+    set value(value) {
+        this._value = value
+    }
+
+    add(amount) {
+        this.value = this.value + amount
+        table.insert(this.history, this.value)
+        return this.value
+    }
+
+    virtual label() {
+        return tostring(this.value) .. suffix
+    }
+
+    static format(value) {
+        return tostring(value) .. suffix
+    }
+}
+
+class NamedCounter extends Counter {
+    name = 'named';
+
+    constructor(id, value, name) {
+        super(id, value)
+        this.name = name
+    }
+
+    override label() {
+        return this.name .. ': ' .. Class.super(this, NamedCounter, 'label')
+    }
+}
