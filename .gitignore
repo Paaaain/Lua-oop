@@ -1,0 +1,7 @@
+# Test Files
+**/*test.*
+**/test*.*
+**/*test*.*
+**/*.test.*
+**/test/**
+**/tests/**
