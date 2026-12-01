@@ -408,6 +408,11 @@ do
     ---@class LuaClass.Internal.Descriptors
     local M = {}
 
+    --- 判断名称是否为类库支持的 Lua 元方法。
+    ---@param name any
+    ---@return boolean
+    function M.isOperatorName(name) end
+
     --- 校验声明选项，拒绝未知键。
     ---@param value table
     ---@param allowed table<string, boolean>

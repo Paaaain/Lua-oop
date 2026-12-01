@@ -1,0 +1,76 @@
+interface Readable<T> {
+    get value(): T?;
+    read(): T?;
+}
+
+interface Observable<T> {
+    event changed(value: T?);
+}
+
+interface CellContract<T> extends Readable<T>, Observable<T> {
+    set value(next: T?);
+    format(value: number): string;
+    format(value: string): string;
+}
+
+abstract class Cell<T> implements CellContract<T> {
+    protected _value: T?;
+    event changed(value: T?);
+    abstract get value(): T?;
+    abstract set value(next: T?);
+    abstract read(): T?;
+    abstract clear();
+}
+
+class Buffer<T> extends Cell<T> {
+    previous: Cell<T>?;
+    static event ready();
+
+    constructor(): () {}
+    constructor(initial: T?) {
+        this.value = initial
+    }
+
+    override get value(): T? {
+        return this._value
+    }
+
+    override set value(next: T?) {
+        this._value = next
+        this.changed:emit(next)
+    }
+
+    override read(): T? {
+        return this.value
+    }
+
+    override clear(): () {
+        this.value = nil
+    }
+
+    format(value: number): string {
+        return '#' .. value
+    }
+
+    format(value: string): string {
+        return value:upper()
+    }
+
+    static convert(value: number): string {
+        return tostring(value)
+    }
+
+    static convert(value: string): string {
+        return value:lower()
+    }
+}
+
+class NumberBuffer extends Buffer<number> {
+    constructor(): () {
+        super()
+    }
+
+    constructor(value: number) {
+        super(value)
+    }
+}

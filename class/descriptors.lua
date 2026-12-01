@@ -3,6 +3,19 @@ local T           = require 'class.types'
 local M           = {}
 local descriptors = setmetatable({}, { __mode = 'k' })
 
+local operatorNames = {}
+for _, name in ipairs {
+    '__add', '__sub', '__mul', '__div', '__idiv', '__mod', '__pow', '__unm',
+    '__band', '__bor', '__bxor', '__bnot', '__shl', '__shr', '__concat',
+    '__eq', '__lt', '__le', '__len', '__tostring', '__call', '__pairs',
+} do
+    operatorNames[name] = true
+end
+
+function M.isOperatorName(name)
+    return operatorNames[name] == true
+end
+
 function M.keys(value, allowed, context)
     assert(type(value) == 'table', context .. ' must be a table')
     for key in pairs(value) do

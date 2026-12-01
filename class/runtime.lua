@@ -45,15 +45,7 @@ function Class.is(value, expected)
     return T.matches(value, expected)
 end
 
-local reserved      = { of = true, dispose = true, ctor = true }
-local operatorNames = {}
-for _, name in ipairs {
-    '__add', '__sub', '__mul', '__div', '__idiv', '__mod', '__pow', '__unm',
-    '__band', '__bor', '__bxor', '__bnot', '__shl', '__shr', '__concat',
-    '__eq', '__lt', '__le', '__len', '__tostring', '__call', '__pairs',
-} do
-    operatorNames[name] = true
-end
+local reserved = { of = true, dispose = true, ctor = true }
 
 local definitionKeys = {
     extends    = true,
@@ -75,7 +67,7 @@ local define, instantiate, specialize
 
 local function addOperators(meta, declarations)
     for key, fn in pairs(declarations or {}) do
-        assert(operatorNames[key], 'unsupported or reserved operator ' .. tostring(key))
+        assert(D.isOperatorName(key), 'unsupported or reserved operator ' .. tostring(key))
         assert(type(fn) == 'function', key .. ': operator must be a function')
         meta.operators[key] = fn
     end
@@ -174,7 +166,7 @@ local function addMembers(meta, declarations, isStatic, isInterface)
         local entries = declarations[group] == nil and {} or declarations[group]
         assert(type(entries) == 'table', group .. ' must be a table')
         for _, name in ipairs(sortedKeys(entries)) do
-            assert(name ~= '' and not reserved[name] and not operatorNames[name]
+            assert(name ~= '' and not reserved[name] and not D.isOperatorName(name)
                 and name ~= '__index' and name ~= '__newindex' and name ~= '__metatable'
                 and name ~= '__gc' and name ~= '__close', 'reserved member ' .. name)
             assert(not ownNames[name] and not opposite[name], name .. ': member name conflict')

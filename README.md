@@ -68,17 +68,19 @@ lua examples/basic.lua       # 单独运行一个示例
 
 使用 [LPegLabel 编译脚本](bin/lclass.lua) 将 JavaScript 风格的 class 声明转换为
 使用本库的 `.lua` 文件；方法体保留 Lua 语法，支持字段、构造器、继承、静态成员、
-get/set 属性和常用修饰符。
+get/set 属性、接口、泛型、重载、抽象类、事件、Lua 元方法和常用修饰符。
 
 ```sh
 lua bin/lclass.lua examples/counter.lclass
+lua bin/lclass.lua examples/contracts.lclass
 lua examples/lclass.lua
 ```
 
 生成模块返回 `{ Counter = Counter, NamedCounter = NamedCounter }`，可通过
 `require 'examples.counter'` 使用。编译阶段需要 LPegLabel，运行生成文件不需要。
 仓库附带 DLL 仅适配 **Windows 32 位 Lua 5.4**；其他环境需安装匹配的 LPegLabel。
-详见 [语法、依赖与用法](docs/lclass.md) 和 [输入示例](examples/counter.lclass)。
+详见 [语法、依赖与用法](docs/lclass.md)、[基础示例](examples/counter.lclass)
+和 [接口、泛型与事件示例](examples/contracts.lclass)。
 
 ## LuaLS 和资源清理
 

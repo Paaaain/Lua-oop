@@ -35,6 +35,10 @@ class Counter {
     static format(value) {
         return tostring(value) .. suffix
     }
+
+    operators __tostring() {
+        return this:label()
+    }
 }
 
 class NamedCounter extends Counter {
